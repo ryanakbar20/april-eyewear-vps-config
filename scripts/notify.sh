@@ -40,19 +40,19 @@ fi
 
 # 1. Kirim ke Discord Webhook jika ada
 if [ -n "$DISCORD_WEBHOOK_URL" ]; then
-  PAYLOAD=$(python3 -c "
-import json, sys
+  PAYLOAD=$(ICON="$ICON" TITLE="$TITLE" MESSAGE="$MESSAGE" COLOR="$COLOR" TIMESTAMP="$TIMESTAMP" python3 -c "
+import json, os
 data = {
     'embeds': [{
-        'title': f'$ICON $TITLE',
-        'description': '$MESSAGE',
-        'color': $COLOR,
-        'footer': {'text': 'April Eyewear Infrastructure • $TIMESTAMP'}
+        'title': f\"{os.environ['ICON']} {os.environ['TITLE']}\",
+        'description': os.environ['MESSAGE'],
+        'color': int(os.environ['COLOR']),
+        'footer': {'text': f\"April Eyewear Infrastructure • {os.environ['TIMESTAMP']}\"}
     }]
 }
 print(json.dumps(data))
 ")
-  curl -s -H "Content-Type: application/json" -X POST -d "$PAYLOAD" "$DISCORD_WEBHOOK_URL" > /dev/null || true
+  curl -s -m 15 -H "Content-Type: application/json" -X POST -d "$PAYLOAD" "$DISCORD_WEBHOOK_URL" > /dev/null || true
 fi
 
 # 2. Kirim ke Telegram jika token dan chat ID ada

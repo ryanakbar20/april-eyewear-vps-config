@@ -21,13 +21,20 @@ TARGET_ENV=${1:-"dev"}
 # Sumber konfigurasi: Infisical (<env>:/infra).
 # shellcheck source=./infisical-lib.sh
 . "${SCRIPT_DIR}/infisical-lib.sh"
-infisical_load_infra "${TARGET_ENV}"
+INFISICAL_ENV="prod"
+[ "$TARGET_ENV" = "dev" ] && INFISICAL_ENV="dev"
+infisical_load_infra "$INFISICAL_ENV"
 
 if [ "$TARGET_ENV" = "prod" ]; then
-  VPS_IP="${PROD_VPS_IP}"
+  VPS_IP="${PROD_VPS_IP:-103.197.191.124}"
   VPS_PORT="${PROD_VPS_PORT:-22}"
   VPS_USER="${PROD_VPS_USER:-ubuntu}"
   VPS_SSH_KEY="${PROD_VPS_SSH_KEY_PATH}"
+elif [ "$TARGET_ENV" = "dr" ]; then
+  VPS_IP="${DR_VPS_IP:-43.133.149.147}"
+  VPS_PORT="${DR_VPS_PORT:-22}"
+  VPS_USER="${DR_VPS_USER:-ubuntu}"
+  VPS_SSH_KEY="${DR_VPS_SSH_KEY_PATH:-}"
 else
   VPS_IP="${DEV_VPS_IP}"
   VPS_PORT="${DEV_VPS_PORT:-22}"
@@ -47,7 +54,9 @@ if [ -n "$VPS_SSH_KEY" ] && [[ "$VPS_SSH_KEY" != /* ]]; then
 fi
 
 if [ -z "$VPS_SSH_KEY" ] || [ ! -f "$VPS_SSH_KEY" ]; then
-  if [ -f "${SCRIPT_DIR}/id_rsa.pem" ]; then
+  if [ "$TARGET_ENV" = "prod" ] && [ -f "${SCRIPT_DIR}/AE-ID01-SSH-PROD.pem" ]; then
+    VPS_SSH_KEY="${SCRIPT_DIR}/AE-ID01-SSH-PROD.pem"
+  elif [ -f "${SCRIPT_DIR}/id_rsa.pem" ]; then
     VPS_SSH_KEY="${SCRIPT_DIR}/id_rsa.pem"
   elif [ -f "${CONFIG_DIR}/id_rsa.pem" ]; then
     VPS_SSH_KEY="${CONFIG_DIR}/id_rsa.pem"

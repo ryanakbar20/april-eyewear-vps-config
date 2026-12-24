@@ -212,6 +212,12 @@ Agar seluruh service otomatis bangkit kembali saat VPS di-restart:
 
 ## Langkah 7: Otomatisasi Backup Database ke Cloudflare R2
 
+> 🛡️ **Sistem DR 2 node (prod-biznet + dr-tencent):** lihat runbook lengkap di [`docs/DR.md`](docs/DR.md).
+> Kedua VPS memasang script DR yang sama (backup 2× sehari 03:00/15:00 WIB, restore drill 04:00/16:00 WIB,
+> housekeeping R2 05:00 WIB, uptime tiap 5 menit, DR monitor tiap 30 menit, pm2-guard role-aware, alert Discord, logrotate).
+> Pasang/sinkronkan dengan `./scripts/setup-dr.sh prod|dr`, cek status dengan `./scripts/dr-status.sh all`.
+> Snapshot disimpan di `r2:april-eyewear-backups/database/<source-id>/` beserta manifest sha256.
+
 Backup berjalan **di dalam VPS** lewat cron, bukan dari laptop operator — script yang bergantung pada
 laptop yang menyala bukan backup.
 

@@ -165,3 +165,46 @@ Untuk memastikan seluruh skrip dan backup R2 bekerja secara nyata, tim teknis wa
 - **Cloudflare Console:** [https://dash.cloudflare.com](https://dash.cloudflare.com)
 - **Payment Gateway Status (iPaymu):** [https://status.ipaymu.com](https://status.ipaymu.com)
 - **Kurir & Logistik API (Biteship):** [https://dashboard.biteship.com](https://dashboard.biteship.com)
+
+---
+
+## 8. Implementasi Sistem DR Terotomasi (2 VPS, Des 2026)
+
+Detail runbook: [`docs/DR.md`](docs/DR.md).
+
+### 8.1 Node & role
+| Node | IP | Source ID | Role saat DR |
+| :--- | :--- | :--- | :--- |
+| VPS Prod Biznet | `103.197.191.124` | `prod-biznet` | `standby` (app April dimatikan, PM2 guard tidak menyalakan) |
+| VPS DR Tencent | `43.133.149.147` | `dr-tencent` | `active` (melayani `api.aprileyewear.com`) |
+
+### 8.2 Backup & verifikasi
+- Backup DB **2× sehari (03:00 & 15:00 WIB)** di kedua node → `r2:april-eyewear-backups/database/<source-id>/` + file `.manifest.json` (sha256, ukuran, jumlah tabel, row count semua tabel dari isi dump, migrasi Prisma).
+- Dump dinormalisasi agar portabel PostgreSQL 16/18; file diverifikasi baca ulang dari R2 (sha256) sebelum dianggap sukses.
+- Retensi: 30 hari rolling + arsip tanggal 1 bulanan 12 bulan per source; hanya prefix source sendiri.
+- Cakupan DB: semua DB aplikasi non-sistem (VPS prod: `april_eyewear_db`, `april_shipment_db`; VPS DR: tambah `lovedayprod`, `nusa_interview_db`, `rovora_db`). DB rollback/temporary dikecualikan.
+- Alert Discord: sukses ringkas tiap run, kegagalan detail segera (dump/validasi/upload/verifikasi R2).
+
+### 8.3 Restore drill otomatis
+- **04:00 & 16:00 WIB** di kedua node: restore snapshot terbaru **dari kedua source** ke DB scratch, verifikasi sha256/manifest, jumlah tabel, row count semua tabel, migrasi Prisma, `prisma migrate status`, dan smoke query Prisma Client memakai kredensial aplikasi.
+- DB scratch selalu dihapus; DB live tidak pernah disentuh. Hasil dikirim ke Discord dan disimpan di `/home/ubuntu/.cache/april/dr/verify-restore.state`.
+
+### 8.4 Monitoring & alert
+- `uptime-check.sh` (5 menit): layanan + resource (disk/RAM/load) + expiry sertifikat; standby mendeteksi split-brain.
+- `dr-monitor.sh` (30 menit): akses R2, snapshot tiap source+DB <14 jam, manifest ada, hasil drill terakhir PASS & <16 jam.
+- `pm2-guard.sh` (2 menit): auto-recovery saat active; standby tidak menyalakan app + alert split-brain.
+- Logrotate `/etc/logrotate.d/april-dr` untuk semua log DR.
+
+### 8.5 Housekeeping Cloudflare R2
+- `r2-housekeeping.sh` cron `0 5 * * *` di node active (standby skip): retensi GFS Konservatif — semua backup ≤7 hari, 1/hari 30 hari, 1/minggu 12 minggu, 1/bulan 12 bulan, hard cap 60 file per stream (source+DB), lindungi 2 terbaru per stream + terbaru per DB; legacy root `database/` disisakan 1 terbaru per DB; orphan manifest dihapus.
+- Manual default `--dry-run`; `--apply` mencatat audit `housekeeping-deleted-*.txt`, state `r2-housekeeping.state`, alert Discord ringkasan/gagal/threshold ukuran bucket. `dr-monitor.sh` memantau state housekeeping (<36 jam, PASS, ukuran di bawah batas).
+- Retensi R2 internal di `db-backup.sh` dihapus (single source of truth di housekeeping).
+
+### 8.6 Operasional
+```bash
+./scripts/setup-dr.sh prod|dr          # pasang/sinkronkan sistem DR (idempotent)
+./scripts/dr-status.sh all             # cek paritas script, cron, snapshot R2, drill, cert, disk
+./scripts/backup-r2.sh prod|dr         # backup manual (script server yang sama)
+./scripts/restore-db.sh dr latest      # restore penuh (konfirmasi YA)
+```
+Saat cutback ke VPS prod: tukar `DR_ROLE` (`prod=active`, `dr=standby`) lewat `setup-dr.sh`/`dr.env`, pastikan data terbaru sudah dipulihkan ke DB prod, nyalakan/deploy app prod, arahkan DNS ke `103.197.191.124`, lalu matikan app di node DR agar standby.
