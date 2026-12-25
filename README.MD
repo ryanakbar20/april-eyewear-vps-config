@@ -347,6 +347,19 @@ temuan):
 
 ---
 
+## Monitoring (Beszel + Uptime Kuma)
+
+Stack monitoring berjalan native via systemd di prod-biznet (Hub Beszel, Uptime Kuma, Beszel Agent) dan agent Beszel di dr-tencent. Semua port hanya bind loopback; akses dashboard melalui SSH tunnel:
+
+```bash
+./scripts/open-monitoring-tunnel.sh
+# lalu buka http://127.0.0.1:8090 (Beszel) dan http://127.0.0.1:3001 (Uptime Kuma)
+```
+
+Detail arsitektur, reverse SSH tunnel dr → prod, backup, update, dan checklist monitor ada di [`docs/MONITORING.md`](docs/MONITORING.md).
+
+---
+
 ## Cheat-Sheet Perintah Operasional Sehari-hari
 
 Jalankan perintah ini langsung dari terminal lokal Anda di folder `april-eyewear-vps-config`:
@@ -368,4 +381,5 @@ Jalankan perintah ini langsung dari terminal lokal Anda di folder `april-eyewear
 | **Rotasi Kredensial** | lihat `docs/SECRET-ROTATION.md` | Daftar kredensial yang harus dirotasi + checklist iPaymu produksi. |
 | **Restore Database** | `./scripts/restore-db.sh prod latest` | Mengembalikan database dari snapshot R2 terbaru. |
 | **Sinkronisasi DNS** | `./scripts/sync-cloudflare-dns.sh prod` | Cek dan sinkronkan A-Record domain ke IP VPS di Cloudflare. |
+| **Buka Dashboard Monitoring** | `./scripts/open-monitoring-tunnel.sh` | SSH tunnel ke Beszel (`127.0.0.1:8090`) & Uptime Kuma (`127.0.0.1:3001`); detail di `docs/MONITORING.md`. |
 | **Kirim Notifikasi** | `./scripts/notify.sh info "Judul" "Pesan"` | Mengirim broadcast manual ke Discord & Telegram. |
