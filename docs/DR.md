@@ -72,6 +72,24 @@ Cakupan database:
 
 DB live tidak pernah disentuh oleh drill.
 
+### Penyelarasan migrasi ke node standby (mencegah drill FAIL)
+Restore-drill memverifikasi snapshot **kedua source** (termasuk node standby) terhadap daftar migrasi aplikasi node aktif. Karena itu setiap migrasi Prisma baru yang di-deploy ke node aktif wajib juga diterapkan ke DB node standby — kalau tidak, `prisma migrate status` pada snapshot standby akan melaporkan migrasi pending.
+
+`./scripts/deploy.sh prod` melakukannya otomatis di langkah **7b** setelah deploy node aktif:
+1. Rsync folder `april-eyewear-main-service/prisma/` (schema + migrations) ke `/var/www/april-eyewear/april-eyewear-main-service/prisma/` di node standby (`dr-tencent`, default `43.133.149.147`).
+2. Menjalankan `prisma migrate deploy` + `prisma generate` memakai `.env` node standby.
+
+Konfigurasi node standby (override): `DR_VPS_IP`, `DR_VPS_PORT`, `DR_VPS_USER`, `DR_VPS_SSH_KEY_PATH` (fallback otomatis `scripts/AE-ID02-SSH-PROD.pem` lalu `scripts/id_rsa_dr.pem`), `DR_STANDBY_DEPLOY_DIR` (default `/var/www/april-eyewear`). Sinkronisasi bisa dilewati dengan `SKIP_DR_MIGRATE=1`.
+
+Jika node standby tidak terjangkau, deploy prod tetap selesai dengan peringatan; sinkronkan manual lalu buat snapshot backup baru di node standby agar drill ikut memakai snapshot yang sudah termigrasi:
+```bash
+rsync -avz -e "ssh -i scripts/AE-ID02-SSH-PROD.pem" \
+  ../april-eyewear-main-service/prisma/ ubuntu@43.133.149.147:/var/www/april-eyewear/april-eyewear-main-service/prisma/
+ssh -i scripts/AE-ID02-SSH-PROD.pem ubuntu@43.133.149.147 \
+  'cd /var/www/april-eyewear/april-eyewear-main-service && ./node_modules/.bin/prisma migrate deploy && ./node_modules/.bin/prisma generate'
+ssh -i scripts/AE-ID02-SSH-PROD.pem ubuntu@43.133.149.147 /home/ubuntu/bin/db-backup.sh
+```
+
 ## 4. Alert Discord
 
 Dikirim lewat webhook dari Infisical `prod:/infra` (`DISCORD_WEBHOOK_URL`):

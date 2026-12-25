@@ -86,6 +86,67 @@ SSH_CMD="ssh -p ${VPS_PORT} ${SSH_KEY_OPT} ${VPS_USER}@${VPS_IP}"
 RSYNC_SSH="ssh -p ${VPS_PORT} ${SSH_KEY_OPT}"
 SCP_CMD="scp -P ${VPS_PORT} ${SSH_KEY_OPT}"
 
+# ─── Node DR standby (dr-tencent) — untuk menyelaraskan migrasi DB standby ────
+# Restore-drill memverifikasi snapshot kedua source terhadap daftar migrasi app aktif;
+# karena itu setiap migrasi baru di node aktif juga harus diterapkan ke DB node standby.
+DR_IP="${DR_VPS_IP:-43.133.149.147}"
+DR_PORT="${DR_VPS_PORT:-22}"
+DR_USER="${DR_VPS_USER:-ubuntu}"
+DR_DEPLOY_DIR="${DR_STANDBY_DEPLOY_DIR:-/var/www/april-eyewear}"
+DR_KEY="${DR_VPS_SSH_KEY_PATH:-}"
+if [ -z "$DR_KEY" ]; then
+  for candidate in "${CONFIG_DIR}/scripts/AE-ID02-SSH-PROD.pem" "${CONFIG_DIR}/scripts/id_rsa_dr.pem"; do
+    if [ -f "$candidate" ]; then
+      DR_KEY="$candidate"
+      break
+    fi
+  done
+fi
+DR_KEY="${DR_KEY/#\~/$HOME}"
+if [ -n "$DR_KEY" ] && [[ "$DR_KEY" != /* ]]; then
+  DR_KEY="${CONFIG_DIR}/${DR_KEY}"
+fi
+
+sync_standby_migrations() {
+  if [ -z "$DR_KEY" ] || [ ! -f "$DR_KEY" ]; then
+    echo "⚠️  SSH key node DR standby tidak ditemukan (set DR_VPS_SSH_KEY_PATH). Migrasi DR dilewati."
+    return 0
+  fi
+  chmod 600 "$DR_KEY" 2>/dev/null || true
+  local dr_ssh_opts="-p ${DR_PORT} -i ${DR_KEY} -o StrictHostKeyChecking=accept-new -o ConnectTimeout=10"
+  local dr_ssh="ssh ${dr_ssh_opts} ${DR_USER}@${DR_IP}"
+  local dr_rsync_ssh="ssh ${dr_ssh_opts}"
+
+  if ! $dr_ssh "test -d '${DR_DEPLOY_DIR}/april-eyewear-main-service'" >/dev/null 2>&1; then
+    echo "⚠️  App main-service tidak ditemukan di node DR standby (${DR_DEPLOY_DIR}). Sinkronisasi migrasi dilewati."
+    return 0
+  fi
+  echo "   Sinkronisasi folder prisma/ → ${DR_USER}@${DR_IP}:${DR_DEPLOY_DIR}/april-eyewear-main-service/prisma/"
+  if ! rsync -avz -e "${dr_rsync_ssh}" \
+      --exclude 'node_modules' \
+      "${ROOT_DIR}/april-eyewear-main-service/prisma/" \
+      "${DR_USER}@${DR_IP}:${DR_DEPLOY_DIR}/april-eyewear-main-service/prisma/"; then
+    echo "⚠️  Gagal rsync prisma/ ke node DR standby — jalankan manual (lihat docs/DR.md)."
+    return 0
+  fi
+  if ! $dr_ssh << EOF
+    set -e
+    cd ${DR_DEPLOY_DIR}/april-eyewear-main-service
+    if [ -x node_modules/.bin/prisma ]; then
+      node_modules/.bin/prisma migrate deploy
+      node_modules/.bin/prisma generate
+    else
+      npx --no-install prisma migrate deploy
+      npx --no-install prisma generate
+    fi
+EOF
+  then
+    echo "⚠️  Migrasi Prisma di node DR standby gagal — cek manual (deploy prod tetap dilanjutkan)."
+    return 0
+  fi
+  echo "✅ Migrasi Prisma node DR standby sinkron."
+}
+
 # ─── Sanity-check: pastikan dist di server benar-benar sama dengan lokal ───────
 # Mendeteksi sync tak lengkap (rsync terputus, atau `dist` lokal terhapus saat build
 # paralel menulis folder yang sama). Dijalankan SEBELUM reload PM2 supaya aplikasi
@@ -237,6 +298,14 @@ $SSH_CMD << EOF
   echo "--> PM2 Status:"
   pm2 status
 EOF
+
+# 7b. Selaraskan migrasi Prisma ke node DR standby (khusus prod)
+if [ "$TARGET_ENV" = "prod" ] && [ "${SKIP_DR_MIGRATE:-0}" != "1" ]; then
+  echo "🔁 7b. Menyelaraskan migrasi Prisma ke node DR standby (${DR_IP})..."
+  sync_standby_migrations || true
+else
+  echo "ℹ️  7b. Sinkronisasi migrasi DR standby dilewati (target=${TARGET_ENV} atau SKIP_DR_MIGRATE=1)."
+fi
 
 # 8. Pasang PM2 auto-recovery guard (cron tiap 2 menit)
 #    Memulihkan layanan otomatis bila app PM2 mati (mis. setelah reboot) atau health check gagal.
