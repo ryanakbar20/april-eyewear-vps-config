@@ -356,7 +356,7 @@ Stack monitoring berjalan native via systemd di prod-biznet (Hub Beszel, Uptime 
 # lalu buka http://127.0.0.1:8090 (Beszel) dan http://127.0.0.1:3001 (Uptime Kuma)
 ```
 
-Detail arsitektur, reverse SSH tunnel dr → prod, backup, update, dan checklist monitor ada di [`docs/MONITORING.md`](docs/MONITORING.md).
+Detail arsitektur, reverse SSH tunnel dr → prod, backup, update, checklist monitor, dan **public status page read-only** `https://status.aprileyewear.com` (Cloudflare Tunnel + Nginx allowlist loopback) ada di [`docs/MONITORING.md`](docs/MONITORING.md).
 
 ---
 

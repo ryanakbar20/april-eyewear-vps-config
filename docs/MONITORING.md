@@ -167,6 +167,54 @@ Catatan:
 - Test alert down terkontrol tidak dijalankan agar tidak spam channel; gunakan tombol **Test** di Notification atau buat monitor sementara bila perlu.
 - Maintenance window belum dibuat; saat deploy/reboot terjadwal, tambahkan maintenance di Uptime Kuma bila ingin menahan alert sementara.
 
+## Public Status Page (`status.aprileyewear.com`)
+
+Hanya **status page read-only** yang dibuka ke publik; dashboard, login, Socket.IO admin, dan API admin tetap tertutup total.
+
+**Arsitektur**
+```
+Internet/HTTPS → Cloudflare edge (CNAME proxied)
+  → Cloudflare Tunnel "april-status" (outbound-only, tanpa inbound port)
+  → Nginx 127.0.0.1:18080 (strict allowlist, GET/HEAD, rate limit)
+  → Uptime Kuma 127.0.0.1:3001 (hanya path status page)
+```
+
+- URL publik: `https://status.aprileyewear.com` → redirect `302` ke `/status/april-eyewear`.
+- Public status page hanya memuat 3 group / 7 monitor (Public Web 2, API & Shipment 3, DR Connectivity 2); `showTags=false`; group Internal Services & SSL Certificates tidak ditampilkan.
+- Monitor tambahan `Public Status Page (via Edge)` (id 20, keyword `April Eyewear`) ada di group Internal Services dan tidak tampil di status page publik.
+- Backup DB sebelum perubahan publik: `/home/ubuntu/backups/uptime-kuma-kuma-db-2026-12-27-092915-prespublic.db`.
+
+**Cloudflare Tunnel**
+- Tunnel: `april-status` — id `a7957a7c-d337-4a6e-948b-4151c3cd994a` (locally-managed; auth via `cloudflared tunnel login` browser — cert.pem tidak disimpan di server/repo).
+- DNS: CNAME `status.aprileyewear.com` → `<tunnel-id>.cfargotunnel.com` (proxied), dibuat oleh `cloudflared tunnel route dns`.
+- Binary prod: `/usr/local/bin/cloudflared` v`2026.12.2` (sha256 terverifikasi).
+- Config: `/etc/cloudflared/config.yml` (640 root:cloudflared, ingress hanya `status.aprileyewear.com → http://127.0.0.1:18080` + `httpHostHeader`, fallback `http_status:404`); credentials `/etc/cloudflared/<tunnel-id>.json` (600 cloudflared:cloudflared); dir `/etc/cloudflared` 750 root:cloudflared.
+- Service `cloudflared.service`: user `cloudflared`, `--no-autoupdate`, `Restart=always`, hardening systemd (`ProtectSystem=strict`, `ProtectHome=yes`, `NoNewPrivileges`, `PrivateTmp`, dll). Outbound QUIC saja; tidak ada listener publik baru.
+- Recreate/rotate: jalankan `cloudflared tunnel login` di mesin lokal, `tunnel create`, `tunnel route dns`, copy credentials+config ke prod, `systemctl restart cloudflared`; atau kelola via Cloudflare Zero Trust dashboard. Jika tunnel dihapus, hapus juga CNAME.
+
+**Nginx loopback allowlist** (`prod/nginx-status-public.conf` di repo → `/etc/nginx/sites-available/status.aprileyewear.com`)
+- Listen hanya `127.0.0.1:18080`; tidak listen 80/443; `server_tokens off`.
+- Hanya method GET/HEAD (method lain `405`); `client_max_body_size 1k`.
+- Allowlist exact/anchored:
+  - `/` → `302 /status/april-eyewear`
+  - `/status/april-eyewear` (dan trailing slash), `/status/april-eyewear/rss`
+  - `/api/status-page/april-eyewear`, `/api/status-page/heartbeat/april-eyewear`, `/api/status-page/april-eyewear/{incident-history,manifest.json,badge}`
+  - `/assets/*`, serta ikon root `/favicon.ico`, `/icon.svg`, `/icon.png`, `/icon-192x192.png`, `/icon-512x512.png`, `/apple-touch-icon.png`
+- Semua path lain (`/dashboard*`, `/login`, `/settings`, `/manage-status-page`, `/status-page`, `/status`, `/status/default`, `/socket.io/*`, `/api/collections/*`, `/api/beszel/*`, `/metrics`, `/api/status-page/heartbeat/default`, dll) → `404`; POST/PUT/PATCH/DELETE → `405`.
+- Rate limit per real client IP: `limit_req_zone status_public 5r/s`, burst 10–60 per location, `limit_conn 20`, status `429`; real IP dari `CF-Connecting-IP` (teruji di access log).
+- Security headers: `X-Frame-Options DENY`, `X-Content-Type-Options nosniff`, `Referrer-Policy no-referrer`, `Permissions-Policy`, HSTS, dan `Content-Security-Policy` enforced (`script-src 'self' 'unsafe-inline'` karena Kuma inject `window.preloadData`; style inline diperlukan); header duplikat dari backend di-hide via `proxy_hide_header`.
+- Log: `/var/log/nginx/status_public_access.log` & `status_public_error.log`.
+
+**Cloudflare edge / WAF**
+- Token Cloudflare existing (`prod:/infra`) tidak memiliki izin Tunnel Edit maupun Rulesets/WAF (403); Tunnel dibuat via browser login, dan rate limit/WAF edge **belum** dibuat otomatis.
+- Rate limit & allowlist sudah ditegakkan di origin Nginx (teruji burst: 21×200, 9×429; normal 200). Opsional: tambahkan Cloudflare Rate Limiting/WAF rule **scoped hanya hostname `status.aprileyewear.com`** via dashboard; jangan ubah setting zone-wide.
+- Origin bypass teruji: akses langsung `103.197.191.124:443` dengan Host status → route API (404), bukan Kuma; port `18080` dari luar tertutup; Kuma/3001 dan Beszel/8090 tetap loopback.
+
+**Hasil verifikasi publik (2026-12-27)**
+- Positif: `/` 302; `/status/april-eyewear` 200; API config/heartbeat/manifest/incident-history 200; assets & ikon 200; JSON publik tidak memuat `discordWebhookUrl`, IP internal, `:3000/:3001`, token, secret, atau webhook.
+- Negatif: semua path admin/login/socket/API admin → 404; POST → 405.
+- Semua monitor & 5 group `up`; monitor edge id 20 `200 - OK, keyword is found`.
+
 ## Rollback
 
 ```bash
