@@ -133,6 +133,40 @@ Jika key tunnel perlu dirotasi atau tunnel gagal:
 
 Jika tunnel bermasalah sementara: agent dr akan disconnect; Beszel menampilkan `dr-tencent` down. Hub tidak fallback ke SSH karena `DISABLE_SSH=true` (by design, semua lewat WebSocket).
 
+## Isi Dashboard Aktif
+
+Konfigurasi dashboard Uptime Kuma (dibuat via API/Socket.IO, backup DB sebelum perubahan di `/home/ubuntu/backups/uptime-kuma-kuma-db-<timestamp>.db`):
+
+- **Title**: `April Eyewear Infrastructure`; timezone `Asia/Jakarta`; `Trust Proxy = Yes`; `tlsExpiryNotifyDays = [7, 14, 21]`; `searchEngineIndex = false`.
+- **Tag**: `prod`, `dr`, `public`, `internal`, `api`, `ssl`, `critical`.
+- **Notification**: `Discord – April Infra Alert` (reuse `DISCORD_WEBHOOK_URL` existing, `isDefault=true`); test notification terkirim `Sent Successfully.` Telegram tidak dikonfigurasi (kredensial belum tersedia).
+- **Group (monitor type `group`)** dan isinya:
+
+| Group | Monitor | Type | Target | Interval / Max retry |
+| :--- | :--- | :--- | :--- | :--- |
+| Prod · Public Web | Storefront Homepage | HTTP(s) | `https://aprileyewear.com/` | 60s / 2 |
+| Prod · Public Web | SmartFit Kiosk | HTTP(s) | `https://smartfit.aprileyewear.com/` | 60s / 2 |
+| Prod · API & Shipment | API Health (Main) | HTTP(s) Keyword `HEALTHY` | `https://api.aprileyewear.com/api/v1/health` | 60s / 3 |
+| Prod · API & Shipment | API Database Connected | HTTP(s) Keyword `CONNECTED` | `https://api.aprileyewear.com/api/v1/health` | 60s / 3 |
+| Prod · API & Shipment | Shipment API (areas lookup) | HTTP(s) | `https://api.aprileyewear.com/api/v1/shipments/areas?query=Jakarta` | 300s / 2 |
+| Prod · Internal Services | Main Service :3000 | TCP Port | `127.0.0.1:3000` | 60s / 2 |
+| Prod · Internal Services | Shipment Service :3002 | TCP Port | `127.0.0.1:3002` | 60s / 2 |
+| Prod · Internal Services | PostgreSQL :5432 | TCP Port | `127.0.0.1:5432` | 60s / 2 |
+| Prod · Internal Services | Redis :6379 | TCP Port | `127.0.0.1:6379` | 60s / 2 |
+| DR · Connectivity | DR SSH (dr-tencent) | TCP Port | `43.133.149.147:22` | 60s / 3 |
+| DR · Connectivity | DR Nginx TLS (dr-tencent) | TCP Port | `43.133.149.147:443` | 60s / 3 |
+| SSL Certificates | SSL · aprileyewear.com | HTTP(s) + expiry notification | `https://aprileyewear.com/` | 12h / 1 |
+| SSL Certificates | SSL · smartfit.aprileyewear.com | HTTP(s) + expiry notification | `https://smartfit.aprileyewear.com/` | 12h / 1 |
+| SSL Certificates | SSL · api.aprileyewear.com | HTTP(s) + expiry notification | `https://api.aprileyewear.com/api/v1/health` | 12h / 1 |
+
+Catatan:
+- `admin.aprileyewear.com` tidak dibuatkan monitor karena subdomain belum ada DNS-nya (NXDOMAIN).
+- Uptime Kuma 2.5.13 tidak memiliki tipe monitor SSL terpisah; expiry certificate dipantau lewat HTTP(s) monitor dengan `expiryNotification=true` (threshold 21/14/7 hari).
+- Semua monitor child punya default notification Discord dan tag sesuai group-nya; group monitor tidak diberi notifikasi agar alert tidak dobel.
+- **Status page internal**: `April Eyewear – Infrastructure Status`, slug `april-eyewear` (`http://127.0.0.1:3001/status/april-eyewear` via tunnel), hanya menampilkan group Public Web, API & Shipment, dan DR Connectivity.
+- Test alert down terkontrol tidak dijalankan agar tidak spam channel; gunakan tombol **Test** di Notification atau buat monitor sementara bila perlu.
+- Maintenance window belum dibuat; saat deploy/reboot terjadwal, tambahkan maintenance di Uptime Kuma bila ingin menahan alert sementara.
+
 ## Rollback
 
 ```bash
