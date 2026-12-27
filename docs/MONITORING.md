@@ -153,8 +153,8 @@ Konfigurasi dashboard Uptime Kuma (dibuat via API/Socket.IO, backup DB sebelum p
 | Prod · Internal Services | Shipment Service :3002 | TCP Port | `127.0.0.1:3002` | 60s / 2 |
 | Prod · Internal Services | PostgreSQL :5432 | TCP Port | `127.0.0.1:5432` | 60s / 2 |
 | Prod · Internal Services | Redis :6379 | TCP Port | `127.0.0.1:6379` | 60s / 2 |
-| DR · Connectivity | DR SSH (dr-tencent) | TCP Port | `43.133.149.147:22` | 60s / 3 |
-| DR · Connectivity | DR Nginx TLS (dr-tencent) | TCP Port | `43.133.149.147:443` | 60s / 3 |
+| DR · Connectivity | DR SSH | TCP Port | DR node port 22 (internal) | 60s / 3 |
+| DR · Connectivity | DR HTTPS Endpoint | TCP Port | DR node port 443 (internal) | 60s / 3 |
 | SSL Certificates | SSL · aprileyewear.com | HTTP(s) + expiry notification | `https://aprileyewear.com/` | 12h / 1 |
 | SSL Certificates | SSL · smartfit.aprileyewear.com | HTTP(s) + expiry notification | `https://smartfit.aprileyewear.com/` | 12h / 1 |
 | SSL Certificates | SSL · api.aprileyewear.com | HTTP(s) + expiry notification | `https://api.aprileyewear.com/api/v1/health` | 12h / 1 |
@@ -180,7 +180,7 @@ Internet/HTTPS → Cloudflare edge (CNAME proxied)
 ```
 
 - URL publik: `https://status.aprileyewear.com` → redirect `302` ke `/status/april-eyewear`.
-- Public status page hanya memuat 3 group / 7 monitor (Public Web 2, API & Shipment 3, DR Connectivity 2); `showTags=false`; group Internal Services & SSL Certificates tidak ditampilkan.
+- Public status page hanya memuat 3 group / 7 monitor (Public Web 2, API & Shipment 3, DR Connectivity 2); `showTags=false`; group Internal Services & SSL Certificates tidak ditampilkan. Nama monitor publik DR disamarkan menjadi `DR SSH` dan `DR HTTPS Endpoint` (tanpa nama provider/teknologi).
 - Monitor tambahan `Public Status Page (via Edge)` (id 20, keyword `April Eyewear`) ada di group Internal Services dan tidak tampil di status page publik.
 - Backup DB sebelum perubahan publik: `/home/ubuntu/backups/uptime-kuma-kuma-db-2026-12-27-092915-prespublic.db`.
 
